@@ -671,7 +671,7 @@ function applyFiltersAndReplot() {
 }
 
 // --- Handler: Zip Code Search ---
-function performZipSearch() {
+async function performZipSearch() {
   const input = zipSearchInput.value.trim();
   
   if (input === "") {
@@ -708,6 +708,32 @@ function performZipSearch() {
     }
   }
   
+  // 3. Fallback: Call free Nominatim Geocoding API if not found locally
+  if (!centerCoords) {
+    searchFeedback.classList.remove('hidden', 'success', 'error');
+    searchFeedback.textContent = "Searching coordinates online...";
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(input)}&country=US&format=json`;
+      const response = await fetch(url, {
+        headers: {
+          'Accept-Language': 'en'
+        }
+      });
+      if (response.ok) {
+        const results = await response.json();
+        if (results && results.length > 0) {
+          const lat = parseFloat(results[0].lat);
+          const lon = parseFloat(results[0].lon);
+          if (!isNaN(lat) && !isNaN(lon)) {
+            centerCoords = [lat, lon];
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Geocoding API error:", err);
+    }
+  }
+  
   if (centerCoords) {
     state.searchCenter = centerCoords;
     searchFeedback.classList.remove('hidden', 'error');
@@ -737,7 +763,7 @@ function performZipSearch() {
       toggleSidebarState(false);
     }
   } else {
-    // If not found in Atlanta coords or dataset, show error feedback
+    // If not found in Atlanta coords, dataset, or Nominatim, show error feedback
     searchFeedback.classList.remove('hidden', 'success');
     searchFeedback.classList.add('error');
     searchFeedback.textContent = `Couldn't find location coordinates for zip code "${input}".`;
