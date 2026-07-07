@@ -463,18 +463,69 @@ function makePopupContent(pantry) {
   }
   html += `</div><div class="pantry-popup-grid">`;
   
-  // Render other columns dynamically
+  // 1. Render Days Available (compiled list of TRUE day columns)
+  const dayAbbrs = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const dayMapping = {
+    'Mon': 'Monday',
+    'Tue': 'Tuesday',
+    'Wed': 'Wednesday',
+    'Thu': 'Thursday',
+    'Fri': 'Friday',
+    'Sat': 'Saturday',
+    'Sun': 'Sunday'
+  };
+  const activeDaysList = [];
+  dayAbbrs.forEach(abbr => {
+    const val = pantry[abbr];
+    if (val && (val.toString().toLowerCase() === 'true' || val === true || val.toString() === '1')) {
+      activeDaysList.push(dayMapping[abbr]);
+    }
+  });
+  
+  if (activeDaysList.length > 0) {
+    html += `
+      <div class="pantry-popup-row">
+        <span class="popup-label">Days Available</span>
+        <span class="popup-value">${sanitize(activeDaysList.join(', '))}</span>
+      </div>
+    `;
+  }
+  
+  // 2. Render Hours Available (compiled list of TRUE hour slot columns)
+  const hourSlots = ['Early Morning', 'Morning', 'Midday', 'Afternoon', 'Evening', 'By Appointment'];
+  const activeHoursList = [];
+  hourSlots.forEach(slot => {
+    const val = pantry[slot];
+    if (val && (val.toString().toLowerCase() === 'true' || val === true || val.toString() === '1')) {
+      activeHoursList.push(slot);
+    }
+  });
+  
+  if (activeHoursList.length > 0) {
+    html += `
+      <div class="pantry-popup-row">
+        <span class="popup-label">Hours Available</span>
+        <span class="popup-value">${sanitize(activeHoursList.join(', '))}</span>
+      </div>
+    `;
+  }
+  
+  // 3. Render all other columns dynamically (excluding geo, name, address, type, and day/hour checkboxes)
+  const skipHeaders = [
+    'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun',
+    'early morning', 'morning', 'midday', 'afternoon', 'evening', 'by appointment',
+    'days', 'name', 'address', 'type', 'lat', 'lng', 'latitude', 'longitude', '_id'
+  ];
+  
   state.headers.forEach(header => {
-    const norm = header.toLowerCase();
+    const norm = header.toLowerCase().trim();
     const value = pantry[header];
     
-    // Skip coordinates, name, address, type (already in header)
+    // Skip coordinates, name, address, type, and already handled checkboxes
     if (
       header === state.latKey || 
       header === state.lngKey || 
-      norm === 'name' || 
-      norm === 'address' || 
-      norm === 'type' ||
+      skipHeaders.includes(norm) ||
       !value
     ) {
       return;
