@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tbproms-lab.github.io/remerge-food-pantries/sitemap.xml
