@@ -356,7 +356,7 @@ function generateFilterUI() {
   const excludedKeys = [
     'food pantry name', 'name', 'address', 'lat', 'lng', 'latitude', 'longitude', 
     'phone number', 'phone', 'tel', 'telephone', 'email address', 'email', 'website', 'url', 'link', 
-    'hours (plus specifics)', 'hours', 'food source', 'qualifications needed', 'qualifications',
+    'hours (plus specifics)', 'hours', 'food source', 'food provided', 'qualifications needed', 'qualifications',
     'documents needed (id needed?)', 'documents needed', 'id needed',
     'attendance limit? (day, week, month)', 'attendance limit (day, week, month)', 'attendance limit',
     'break (summer, month, year)', 'break', 'notes',
