@@ -48,6 +48,7 @@ let state = {
   activeDays: [],        // Checked days for filtering
   activeHours: [],       // Checked hours/slots for filtering
   searchZip: '',         // Current zip code searched
+  searchName: '',        // Current name search term
   searchCenter: null,    // Coords of current zip search center [lat, lng]
   searchRadius: 3.5,     // Miles radius for highlighting nearby pantries
   csvUrl: localStorage.getItem('food_pantry_csv_url') || DEFAULT_CSV_PATH
@@ -619,6 +620,14 @@ function applyFiltersAndReplot() {
       }
     }
     
+    // Check Name search filter (case-insensitive partial match)
+    if (passesFilters && state.searchName) {
+      const nameVal = pantry.Name || pantry.name || pantry[state.headers[0]] || '';
+      if (!nameVal.toLowerCase().includes(state.searchName)) {
+        passesFilters = false;
+      }
+    }
+    
     if (!passesFilters) return;
     
     // 2. Coordinates
@@ -670,7 +679,7 @@ function applyFiltersAndReplot() {
   }
 }
 
-// --- Handler: Zip Code Search ---
+// --- Handler: Search (Zip Code or Pantry Name) ---
 async function performZipSearch() {
   const input = zipSearchInput.value.trim();
   
@@ -679,103 +688,129 @@ async function performZipSearch() {
     return;
   }
   
-  state.searchZip = input;
   clearSearchBtn.classList.remove('hidden');
   
-  let centerCoords = null;
+  // Detect if the input is a 5-digit zip code
+  const isZipCode = /^\d{5}$/.test(input);
   
-  // 1. Look up in pre-defined coordinate dictionary
-  if (ZIP_COORDINATES[input]) {
-    centerCoords = ZIP_COORDINATES[input];
-  } else {
-    // 2. Scan dataset for an exact zip code column match
-    const matchingPantry = state.pantries.find(p => {
-      // Find any key in the pantry that might be the Zip code
-      for (const [key, value] of Object.entries(p)) {
-        if (key.toLowerCase().includes('zip') || key.toLowerCase().includes('postal')) {
-          if (value.trim() === input) return true;
-        }
-      }
-      return false;
-    });
+  if (isZipCode) {
+    // --- ZIP CODE PROXIMITY SEARCH FLOW ---
+    state.searchZip = input;
+    state.searchName = ''; // Clear name search filter
     
-    if (matchingPantry) {
-      const lat = parseFloat(matchingPantry[state.latKey]);
-      const lng = parseFloat(matchingPantry[state.lngKey]);
-      if (!isNaN(lat) && !isNaN(lng)) {
-        centerCoords = [lat, lng];
-      }
-    }
-  }
-  
-  // 3. Fallback: Call free Nominatim Geocoding API if not found locally
-  if (!centerCoords) {
-    searchFeedback.classList.remove('hidden', 'success', 'error');
-    searchFeedback.textContent = "Searching coordinates online...";
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(input)}&country=US&format=json`;
-      const response = await fetch(url, {
-        headers: {
-          'Accept-Language': 'en'
-        }
-      });
-      if (response.ok) {
-        const results = await response.json();
-        if (results && results.length > 0) {
-          const lat = parseFloat(results[0].lat);
-          const lon = parseFloat(results[0].lon);
-          if (!isNaN(lat) && !isNaN(lon)) {
-            centerCoords = [lat, lon];
+    let centerCoords = null;
+    
+    // 1. Look up in pre-defined coordinate dictionary
+    if (ZIP_COORDINATES[input]) {
+      centerCoords = ZIP_COORDINATES[input];
+    } else {
+      // 2. Scan dataset for an exact zip code column match
+      const matchingPantry = state.pantries.find(p => {
+        for (const [key, value] of Object.entries(p)) {
+          if (key.toLowerCase().includes('zip') || key.toLowerCase().includes('postal')) {
+            if (value.trim() === input) return true;
           }
         }
+        return false;
+      });
+      
+      if (matchingPantry) {
+        const lat = parseFloat(matchingPantry[state.latKey]);
+        const lng = parseFloat(matchingPantry[state.lngKey]);
+        if (!isNaN(lat) && !isNaN(lng)) {
+          centerCoords = [lat, lng];
+        }
       }
-    } catch (err) {
-      console.error("Geocoding API error:", err);
     }
-  }
-  
-  if (centerCoords) {
-    state.searchCenter = centerCoords;
+    
+    // 3. Fallback: Call free Nominatim Geocoding API if not found locally
+    if (!centerCoords) {
+      searchFeedback.classList.remove('hidden', 'success', 'error');
+      searchFeedback.textContent = "Searching coordinates online...";
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(input)}&country=US&format=json`;
+        const response = await fetch(url, {
+          headers: {
+            'Accept-Language': 'en'
+          }
+        });
+        if (response.ok) {
+          const results = await response.json();
+          if (results && results.length > 0) {
+            const lat = parseFloat(results[0].lat);
+            const lon = parseFloat(results[0].lon);
+            if (!isNaN(lat) && !isNaN(lon)) {
+              centerCoords = [lat, lon];
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Geocoding API error:", err);
+      }
+    }
+    
+    if (centerCoords) {
+      state.searchCenter = centerCoords;
+      searchFeedback.classList.remove('hidden', 'error');
+      searchFeedback.classList.add('success');
+      
+      // Count how many pantries are in the radius
+      let nearbyCount = 0;
+      state.pantries.forEach(p => {
+        const lat = parseFloat(p[state.latKey]);
+        const lng = parseFloat(p[state.lngKey]);
+        if (!isNaN(lat) && !isNaN(lng)) {
+          const dist = calculateDistance(centerCoords[0], centerCoords[1], lat, lng);
+          if (dist <= state.searchRadius) nearbyCount++;
+        }
+      });
+      
+      searchFeedback.textContent = `Centered on ${input}. Found ${nearbyCount} pantries within ${state.searchRadius} miles.`;
+      
+      // Update map view: center on search zip coordinates
+      map.setView(centerCoords, 13);
+      
+      // Replot to update highlighting classes
+      applyFiltersAndReplot();
+      
+      // On Mobile: Collapse sidebar to let user see the map immediately
+      if (window.innerWidth <= 768) {
+        toggleSidebarState(false);
+      }
+    } else {
+      // If not found in Atlanta coords, dataset, or Nominatim, show error feedback
+      searchFeedback.classList.remove('hidden', 'success');
+      searchFeedback.classList.add('error');
+      searchFeedback.textContent = `Couldn't find location coordinates for zip code "${input}".`;
+      state.searchCenter = null;
+      applyFiltersAndReplot();
+    }
+  } else {
+    // --- PANTRY NAME FILTER SEARCH FLOW ---
+    state.searchName = input.toLowerCase();
+    state.searchZip = '';
+    state.searchCenter = null; // Disable proximity center
+    
+    applyFiltersAndReplot();
+    
+    // Count matches to show helpful feedback
+    // Count is determined inside applyFiltersAndReplot via matchCount
     searchFeedback.classList.remove('hidden', 'error');
     searchFeedback.classList.add('success');
-    
-    // Count how many pantries are in the radius
-    let nearbyCount = 0;
-    state.pantries.forEach(p => {
-      const lat = parseFloat(p[state.latKey]);
-      const lng = parseFloat(p[state.lngKey]);
-      if (!isNaN(lat) && !isNaN(lng)) {
-        const dist = calculateDistance(centerCoords[0], centerCoords[1], lat, lng);
-        if (dist <= state.searchRadius) nearbyCount++;
-      }
-    });
-    
-    searchFeedback.textContent = `Centered on ${input}. Found ${nearbyCount} pantries within ${state.searchRadius} miles.`;
-    
-    // Update map view: center on search zip coordinates
-    map.setView(centerCoords, 13);
-    
-    // Replot to update highlighting classes
-    applyFiltersAndReplot();
+    searchFeedback.textContent = `Filtered by name matching: "${input}"`;
     
     // On Mobile: Collapse sidebar to let user see the map immediately
     if (window.innerWidth <= 768) {
       toggleSidebarState(false);
     }
-  } else {
-    // If not found in Atlanta coords, dataset, or Nominatim, show error feedback
-    searchFeedback.classList.remove('hidden', 'success');
-    searchFeedback.classList.add('error');
-    searchFeedback.textContent = `Couldn't find location coordinates for zip code "${input}".`;
-    state.searchCenter = null;
-    applyFiltersAndReplot();
   }
 }
 
-// --- Handler: Clear Zip Search ---
+// --- Handler: Clear Search ---
 function clearZipSearch() {
   zipSearchInput.value = '';
   state.searchZip = '';
+  state.searchName = '';
   state.searchCenter = null;
   clearSearchBtn.classList.add('hidden');
   searchFeedback.classList.add('hidden');
